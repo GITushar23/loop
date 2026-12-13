@@ -1243,3 +1243,69 @@ async fn ttfb_waits_for_the_turn_and_never_changes_the_default() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn active_skills_survive_restart_in_cold_and_loaded_snapshots() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        use loop_protocol::session_services::SkillParams;
+        use loop_wire::RuntimeControl;
+
+        let dir = tempfile::tempdir().unwrap();
+        let skill_dir = dir.path().join("agent/skills/demo");
+        std::fs::create_dir_all(&skill_dir).unwrap();
+        std::fs::write(
+            skill_dir.join("SKILL.md"),
+            "---\nname: demo\ndescription: Demo skill\n---\nDo demo.\n",
+        )
+        .unwrap();
+
+        let db = dir.path().join("events.db");
+        let session = {
+            let log = Arc::new(SqliteEventLog::open(&db).await.unwrap());
+            let rt = runtime(dir.path(), log, Default::default()).await;
+            let session = rt.new_session(SessionSpec::default()).await.unwrap();
+            RuntimeControl::skill(
+                rt.as_ref(),
+                SkillParams {
+                    session: session.clone(),
+                    name: "demo".into(),
+                    active: true,
+                    expected_revision: None,
+                },
+            )
+            .await
+            .unwrap();
+            rt.set_model(&session, "faux/second", None).await.unwrap();
+            rt.set_effort(&session, "high", None).await.unwrap();
+            rt.shutdown().await;
+            session
+        };
+
+        let log = Arc::new(SqliteEventLog::open(&db).await.unwrap());
+        let rt = runtime(dir.path(), log, Default::default()).await;
+        let (cold_client, _s1) = connect(&rt).await;
+        let cold = cold_client
+            .attach(&session, 0)
+            .await
+            .unwrap()
+            .snapshot
+            .unwrap();
+        rt.load_session(&session, SessionSpec::default())
+            .await
+            .unwrap();
+        let (loaded_client, _s2) = connect(&rt).await;
+        let loaded = loaded_client
+            .attach(&session, 0)
+            .await
+            .unwrap()
+            .snapshot
+            .unwrap();
+
+        assert_eq!(cold.config.active_skills, vec!["demo".to_owned()]);
+        assert_eq!(loaded.config.active_skills, vec!["demo".to_owned()]);
+        assert_eq!(cold.config, loaded.config);
+        rt.shutdown().await;
+    })
+    .await
+    .unwrap();
+}

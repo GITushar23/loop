@@ -1025,3 +1025,89 @@ async fn a_sandbox_choice_is_recorded_announced_and_restored() {
     .await
     .expect("test timed out");
 }
+
+#[tokio::test]
+async fn active_skills_survive_restore_after_model_and_effort_changes() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        use loop_agent::harness::{AgentHarnessResources, Skill};
+        use loop_protocol::session_services::SkillParams;
+        use std::path::PathBuf;
+
+        let harness = harness(vec![], vec![]).await;
+        harness
+            .set_resources(AgentHarnessResources {
+                skills: vec![
+                    Skill {
+                        name: "alpha".into(),
+                        description: "Alpha skill".into(),
+                        body: "Do alpha.".into(),
+                        path: PathBuf::from("/tmp/alpha/SKILL.md"),
+                        disable_model_invocation: false,
+                    },
+                    Skill {
+                        name: "beta".into(),
+                        description: "Beta skill".into(),
+                        body: "Do beta.".into(),
+                        path: PathBuf::from("/tmp/beta/SKILL.md"),
+                        disable_model_invocation: false,
+                    },
+                ],
+                ..Default::default()
+            })
+            .await;
+
+        let backend = NativeBackend::new(Arc::clone(&harness)).await;
+        let session = backend.current_session().await;
+        let control = backend
+            .model_control()
+            .expect("native offers model control");
+
+        for name in ["alpha", "beta"] {
+            backend
+                .skill(SkillParams {
+                    session: session.clone(),
+                    name: name.into(),
+                    active: true,
+                    expected_revision: None,
+                })
+                .await
+                .unwrap();
+        }
+        control
+            .set_model(&session, "faux/two/with-slash", None)
+            .await
+            .unwrap();
+        control.set_effort(&session, "high", None).await.unwrap();
+
+        backend.restore_config().await.unwrap();
+        assert_eq!(
+            backend.config().config.active_skills,
+            vec!["alpha".to_owned(), "beta".to_owned()]
+        );
+        assert_eq!(
+            harness.active_skills().await,
+            vec!["alpha".to_owned(), "beta".to_owned()]
+        );
+
+        // Explicitly clearing skills later must override the earlier activation.
+        for name in ["alpha", "beta"] {
+            backend
+                .skill(SkillParams {
+                    session: session.clone(),
+                    name: name.into(),
+                    active: false,
+                    expected_revision: None,
+                })
+                .await
+                .unwrap();
+        }
+        control.set_model(&session, "faux/one", None).await.unwrap();
+        control.set_effort(&session, "low", None).await.unwrap();
+
+        backend.restore_config().await.unwrap();
+        assert!(backend.config().config.active_skills.is_empty());
+        assert!(harness.active_skills().await.is_empty());
+    })
+    .await
+    .expect("test timed out");
+}
