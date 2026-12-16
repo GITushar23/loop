@@ -142,7 +142,7 @@ impl Capabilities {
             write_cancellation: false,
             surface_destination: false,
             unknown_leaf_is_error: false,
-            concurrent_appends_form_one_chain: false,
+            concurrent_appends_form_one_chain: true,
         }
     }
 }
