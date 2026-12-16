@@ -1178,7 +1178,9 @@ mod poison_tests {
             panic!("poison the lock for a test");
         })
         .join();
-        assert!(REASONING_REJECTED.is_poisoned());
+        // No `is_poisoned()` check here: tests run in parallel, and another
+        // test's `reasoning_rejected()` call may clear the poison (and the
+        // list) first. The next assertion holds either way.
 
         assert!(
             !reasoning_rejected(&model),

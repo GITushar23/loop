@@ -1579,6 +1579,15 @@ impl Runtime {
         );
         let mut config = loop_agent::native_backend::session_config(model.as_ref(), level);
         config.mode = recorded.permission_mode.clone();
+        let mut active_skills = Vec::new();
+        for name in recorded.active_skills {
+            if workspace.resources.skills.iter().any(|s| s.name == name)
+                && !active_skills.contains(&name)
+            {
+                active_skills.push(name);
+            }
+        }
+        config.active_skills = active_skills;
         Ok(ConfigChanged {
             revision: recorded.revision,
             metadata: SessionMetadata {
