@@ -647,7 +647,9 @@ pub fn config_from_entries(
             _ => {}
         }
         steps += 1;
-        if steps > entries.len() || (config.model.is_some() && config.thinking_level.is_some()) {
+        if steps > entries.len()
+            || (config.model.is_some() && config.thinking_level.is_some() && skills_read)
+        {
             break;
         }
         next = entry.parent_id();
